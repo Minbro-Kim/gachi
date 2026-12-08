@@ -51,7 +51,7 @@ class OAuth2UserInfoFactoryTest {
     // Then
     assertThat(userInfo.getProvider()).isEqualTo("KAKAO");
     assertThat(userInfo.getProviderId()).isEqualTo("12345");
-    assertThat(userInfo.getEmail()).isEqualTo("카카오_닉__12345@kakao.com");
+    assertThat(userInfo.getEmail()).isEqualTo("kakao_12345@kakao.invalid");
     assertThat(userInfo.getNickname()).isEqualTo("카카오 닉!");
   }
 

@@ -3,6 +3,7 @@ package com.gachi.auth.oauth2;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -46,7 +47,7 @@ class OAuth2UserSyncServiceTest {
     OAuth2UserSyncService syncService = new OAuth2UserSyncService(userRepository, socialAccountRepository);
     UUID savedUserId = UUID.randomUUID();
     givenUserInfo("google", "google-provider-id", "tester@example.com", "tester");
-    given(userRepository.findByEmail("tester@example.com")).willReturn(Optional.empty());
+
     doAnswer(invocation -> {
       User user = invocation.getArgument(0);
       ReflectionTestUtils.setField(user, "id", savedUserId);
@@ -76,28 +77,21 @@ class OAuth2UserSyncServiceTest {
   }
 
   @Test
-  @DisplayName("가입된 사용자에게 소셜 계정이 없으면 현재 provider로 연동한다")
-  void sync_links_social_account_when_user_exists_without_social_account() {
+  @DisplayName("같은 이메일 계정이 있으면 로그인 실패(DUPLICATED_ACCOUNT)")
+  void fail_social_account_login_when_user_exists_with_same_email() {
     // Given
     OAuth2UserSyncService syncService = new OAuth2UserSyncService(userRepository, socialAccountRepository);
-    UUID userId = UUID.randomUUID();
-    User user = user("tester@example.com", Role.USER, false, userId);
     givenUserInfo("kakao", "kakao-provider-id", "tester@example.com", "tester");
-
-    given(userRepository.findByEmail("tester@example.com")).willReturn(Optional.of(user));
-    given(socialAccountRepository.findByUserId(userId)).willReturn(Optional.empty());
-
+    given(userRepository.existsByEmail("tester@example.com")).willReturn(true);
     // When
-    UUID result = syncService.sync("kakao", oAuth2UserInfo);
-
     // Then
-    assertThat(result).isEqualTo(userId);
-
-    ArgumentCaptor<SocialAccount> socialAccountCaptor = ArgumentCaptor.forClass(SocialAccount.class);
-    verify(socialAccountRepository).save(socialAccountCaptor.capture());
-    assertThat(socialAccountCaptor.getValue().getProvider()).isEqualTo(Provider.KAKAO);
-    assertThat(socialAccountCaptor.getValue().getProviderId()).isEqualTo("kakao-provider-id");
-    assertThat(socialAccountCaptor.getValue().getUser()).isSameAs(user);
+    assertThatThrownBy(() -> syncService.sync("kakao", oAuth2UserInfo))
+        .isInstanceOfSatisfying(OAuth2AuthenticationException.class, exception ->
+            assertThat(exception.getError().getErrorCode())
+                .isEqualTo(AuthErrorCode.DUPLICATED_ACCOUNT_EXCEPTION.getCode())
+        );
+    verify(userRepository, never()).save(any(User.class));
+    verify(socialAccountRepository, never()).save(any(SocialAccount.class));
   }
 
   @Test
@@ -109,30 +103,24 @@ class OAuth2UserSyncServiceTest {
     User user = user("tester@example.com", Role.USER, false, userId);
     SocialAccount socialAccount = new SocialAccount(Provider.GOOGLE, "google-provider-id", user);
     givenUserInfo("google", "google-provider-id", "tester@example.com", "tester");
-
-    given(userRepository.findByEmail("tester@example.com")).willReturn(Optional.of(user));
-    given(socialAccountRepository.findByUserId(userId)).willReturn(Optional.of(socialAccount));
-
+    given(socialAccountRepository.findByProviderAndProviderId(Provider.GOOGLE,"google-provider-id"))
+        .willReturn(Optional.of(socialAccount));
     // When
     UUID result = syncService.sync("google", oAuth2UserInfo);
 
     // Then
     assertThat(result).isEqualTo(userId);
+    verify(userRepository, never()).save(any(User.class));
     verify(socialAccountRepository, never()).save(any(SocialAccount.class));
   }
 
   @Test
-  @DisplayName("같은 provider라도 providerId가 다르면 OAuth2 로그인 실패 예외를 던진다")
-  void sync_throws_oauth2_exception_when_same_provider_has_different_provider_id() {
+  @DisplayName("연동되지 않은 소셜 계정이 기존 이메일과 같으면 로그인 실패 예외를 던진다")
+  void sync_throws_oauth2_exception_when_same_email_exits() {
     // Given
     OAuth2UserSyncService syncService = new OAuth2UserSyncService(userRepository, socialAccountRepository);
-    UUID userId = UUID.randomUUID();
-    User user = user("tester@example.com", Role.USER, false, userId);
-    SocialAccount linkedAccount = new SocialAccount(Provider.GOOGLE, "linked-google-sub", user);
     givenUserInfo("google", "other-google-sub", "tester@example.com", "tester");
-
-    given(userRepository.findByEmail("tester@example.com")).willReturn(Optional.of(user));
-    given(socialAccountRepository.findByUserId(userId)).willReturn(Optional.of(linkedAccount));
+    given(userRepository.existsByEmail("tester@example.com")).willReturn(true);
 
     // When & Then
     assertThatThrownBy(() -> syncService.sync("google", oAuth2UserInfo))
@@ -145,14 +133,15 @@ class OAuth2UserSyncServiceTest {
   }
 
   @Test
-  @DisplayName("잠금 사용자는 OAuth2 로그인 실패 예외를 던진다")
+  @DisplayName("연동 계정의 잠금 사용자는 OAuth2 로그인 실패 예외를 던진다")
   void sync_throws_oauth2_exception_when_user_is_locked() {
     // Given
     OAuth2UserSyncService syncService = new OAuth2UserSyncService(userRepository, socialAccountRepository);
     User lockedUser = user("tester@example.com", Role.USER, true, UUID.randomUUID());
+    SocialAccount account = new SocialAccount(Provider.GOOGLE, "google-provider-id", lockedUser);
     givenUserInfo("google", "google-provider-id", "tester@example.com", "tester");
-    given(userRepository.findByEmail("tester@example.com")).willReturn(Optional.of(lockedUser));
-
+    given(socialAccountRepository.findByProviderAndProviderId(Provider.GOOGLE,"google-provider-id"))
+        .willReturn(Optional.of(account));
     // When & Then
     assertThatThrownBy(() -> syncService.sync("google", oAuth2UserInfo))
         .isInstanceOfSatisfying(OAuth2AuthenticationException.class, exception ->
@@ -160,7 +149,7 @@ class OAuth2UserSyncServiceTest {
                 .isEqualTo(AuthErrorCode.ACCOUNT_LOCKED_EXCEPTION.getCode())
         );
 
-    verify(socialAccountRepository, never()).findByUserId(any(UUID.class));
+    verify(userRepository, never()).existsByEmail(anyString());
     verify(socialAccountRepository, never()).save(any(SocialAccount.class));
   }
 
@@ -169,13 +158,8 @@ class OAuth2UserSyncServiceTest {
   void sync_throws_oauth2_exception_when_user_linked_with_different_provider() {
     // Given
     OAuth2UserSyncService syncService = new OAuth2UserSyncService(userRepository, socialAccountRepository);
-    UUID userId = UUID.randomUUID();
-    User user = user("tester@example.com", Role.USER, false, userId);
-    SocialAccount googleAccount = new SocialAccount(Provider.GOOGLE, "google-provider-id", user);
     givenUserInfo("kakao", "kakao-provider-id", "tester@example.com", "tester");
-
-    given(userRepository.findByEmail("tester@example.com")).willReturn(Optional.of(user));
-    given(socialAccountRepository.findByUserId(userId)).willReturn(Optional.of(googleAccount));
+    given(userRepository.existsByEmail("tester@example.com")).willReturn(true);
 
     // When & Then
     assertThatThrownBy(() -> syncService.sync("kakao", oAuth2UserInfo))
@@ -185,6 +169,29 @@ class OAuth2UserSyncServiceTest {
         );
 
     verify(socialAccountRepository, never()).save(any(SocialAccount.class));
+  }
+
+  @Test
+  @DisplayName("이메일이 달라져도 provider와 providerId로 연동된 사용자로 로그인한다")
+  void sync_returns_linked_user_even_if_email_changed() {
+    // Given: 예전 형식 이메일로 가입된 카카오 사용자
+    OAuth2UserSyncService syncService = new OAuth2UserSyncService(userRepository, socialAccountRepository);
+    UUID userId = UUID.randomUUID();
+    User user = user("옛닉네임_kakao-id@kakao.com", Role.USER, false, userId);
+    SocialAccount account = new SocialAccount(Provider.KAKAO, "kakao-id", user);
+
+    // 닉네임이 바뀌어 다른 이메일이 들어와도
+    givenUserInfo("kakao", "kakao-id", "kakao_kakao-id@kakao.invalid", "새닉네임");
+    given(socialAccountRepository.findByProviderAndProviderId(Provider.KAKAO, "kakao-id"))
+        .willReturn(Optional.of(account));
+
+    // When
+    UUID result = syncService.sync("kakao", oAuth2UserInfo);
+
+    // Then: 기존 사용자로 로그인되고, 새 사용자를 만들지 않는다
+    assertThat(result).isEqualTo(userId);
+    verify(userRepository, never()).existsByEmail(anyString());
+    verify(userRepository, never()).save(any(User.class));
   }
 
   private void givenUserInfo(String provider, String providerId, String email, String nickname) {

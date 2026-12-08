@@ -30,42 +30,26 @@ public class OAuth2UserSyncService {
     String email = oAuth2UserInfo.getEmail();
     String name = oAuth2UserInfo.getNickname();
 
-    User user = userRepository.findByEmail(email).orElse(null);
-
-    // 가입된 사용자가 없으면 소셜 로그인 정보로 새 사용자와 소셜 계정을 함께 생성한다.
-    if (user == null) {
-      user = new User(email, "", name, Role.USER);
-      SocialAccount socialAccount = new SocialAccount(currentProvider, providerId, user);
-
-      userRepository.save(user);
-      socialAccountRepository.save(socialAccount);
+    //이메일로 찾는 것이 아니라 소셜계정으로 찾기
+    Optional<SocialAccount> linked = socialAccountRepository.findByProviderAndProviderId(currentProvider, providerId);
+    if(linked.isPresent()) {
+      User user = linked.get().getUser();
+      if (user.isBlocked()) {
+        oauth2Exception(AuthErrorCode.ACCOUNT_LOCKED_EXCEPTION);
+      }
       return user.getId();
     }
 
-    // 가입된 사용자가 잠금 상태이면 OAuth2 로그인 실패 흐름으로 넘긴다.
-    if (user.isBlocked()) {
-      oauth2Exception(AuthErrorCode.ACCOUNT_LOCKED_EXCEPTION);
-    }
-
-    Optional<SocialAccount> existingAccount = socialAccountRepository.findByUserId(user.getId());
-
-    // 가입된 사용자는 있지만 소셜 계정 연동이 없으면 현재 provider로 연동한다.
-    if (existingAccount.isEmpty()) {
-      SocialAccount socialAccount = new SocialAccount(currentProvider, providerId, user);
-      socialAccountRepository.save(socialAccount);
-      return user.getId();
-    }
-
-    SocialAccount socialAccount = existingAccount.get();
-
-    // 이미 다른 provider로 연동된 계정이거나 같은 provider라도 subject(providerId)가 다르면
-    // 현재 OAuth2 계정과 기존 사용자 계정을 같은 주체로 볼 수 없으므로 로그인 실패 흐름으로 넘긴다.
-    if (socialAccount.getProvider() != currentProvider
-        || !socialAccount.getProviderId().equals(providerId)) {
+    //자동연결 금지로 변경(현재 이메일 인증이 없어서 보안 위험)
+    if(userRepository.existsByEmail(email)) {
       oauth2Exception(AuthErrorCode.DUPLICATED_ACCOUNT_EXCEPTION);
     }
 
-    // 같은 provider로 이미 연동된 계정이면 그대로 로그인한다.
+    // 처음 보는 소셜 계정인 경우 소셜 로그인 정보로 새 사용자와 소셜 계정 생성(현재 생성이기때문에 블록x)
+    User user = new User(email, "", name, Role.USER);
+    SocialAccount socialAccount = new SocialAccount(currentProvider, providerId, user);
+    userRepository.save(user);
+    socialAccountRepository.save(socialAccount);
     return user.getId();
   }
 

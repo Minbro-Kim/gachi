@@ -50,7 +50,7 @@ reviews:
 
         [소셜 로그인 (심화)]
         - Google, Kakao 계정 연동 지원
-        - Kakao 이메일 미제공 시 {닉네임}_{회원ID}@kakao.com 가상 이메일 사용
+        - Kakao 이메일 미제공 시 kakao_{회원ID}@kakao.invalid 가상 이메일 사용
         - 소셜 로그인 실패 시 /#/sign-in?error=oauth_failed&error_message=... 로 리다이렉트
 
         [콘텐츠]

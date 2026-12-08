@@ -27,9 +27,9 @@ public class KakaoUserInfo implements OAuth2UserInfo {
 
   @Override
   public String getEmail() {
-    // 영어 대소문자, 숫자, 한글을 제외한 나머지 모든 단일 문자를 찾아서 _ 로 대체
-    String nickname = getNickname().replaceAll("[^a-zA-Z0-9가-힣]", "_");
-    return nickname + "_" + getProviderId() + "@kakao.com";
+    // 카카오 닉네임은 바뀔 수 있어서 식별에 제외(ex.카카오 닉네임 변경후 로그인하면 실패)
+    // .invalid는 실제로 존재할 수 없는 예약 도메인이라 메일이라 전송x
+    return "kakao_" + getProviderId() + "@kakao.invalid";
   }
 
   @Override
