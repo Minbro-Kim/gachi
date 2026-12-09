@@ -1,5 +1,6 @@
 {
-  "name": "project-mopl-fe",
+  "packageManager": "pnpm@12.28.0",
+  "name": "gachiboja",
   "private": true,
   "version": "0.0.0",
   "type": "module",

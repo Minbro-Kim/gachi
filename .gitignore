@@ -66,3 +66,6 @@ cookies.txt
 # Local AI/MCP settings
 .ai/
 .codex/
+
+# 스태틱 폴더 제외
+src/main/resources/static/

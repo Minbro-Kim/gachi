@@ -6,6 +6,18 @@
 #            이미지 크기를 줄여 다운로드 및 배포 속도를 높이기 위해 사용
 ARG IMAGE=amazoncorretto:17-alpine
 
+# ============ (0) Frontend ============
+FROM node:24-alpine AS frontend
+WORKDIR /fe
+RUN npm i -g pnpm@12.28.0 # frontend/package.json의 packageManager 버전과 맞출 것
+# 의존성 파일만 먼저 복사 → 소스만 바뀌면 install 레이어는 캐시 재사용
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY frontend/ ./
+RUN pnpm build
+
+
+
 ## Amazon Corretto 17 이미지를 베이스 이미지로 사용
 #  - FROM: 베이스 이미지를 지정
 FROM ${IMAGE} AS builder
@@ -69,6 +81,10 @@ COPY --chown=gradle:gradle src ./src
 #    - --no-parallel: 병렬 빌드를 비활성화 (안정성을 위함)
 #    - -x test: 테스트 실행을 건너뜀 (테스트는 CI/CD 파이프라인에서 별도로 수행)
 #    실행 가능한 sprring boot jar파일 생성 (build까지 할 필요없음)
+
+# 프론트 빌드 결과를 static으로 (bootJar 전에 넣어야 jar에 포함됨)
+COPY --from=frontend --chown=gradle:gradle /fe/dist ./src/main/resources/static
+
 RUN ./gradlew clean bootJar --no-daemon --no-parallel -x test
 
 # ============ (2) Runtime ============
