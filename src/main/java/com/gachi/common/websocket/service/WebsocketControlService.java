@@ -5,6 +5,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.simp.user.SimpUser;
@@ -17,10 +20,20 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class WebsocketControlService {
 
+  private final SimpMessagingTemplate messagingTemplate;
   private final MessageChannel clientOutboundChannel;
   private final SimpUserRegistry userRegistry;
   private static final String FORCE_DISCONNECT_MESSAGE = "FORCE_CLOSE_BY_SERVER";
 
+  public void sendToSession(String username, String sessionId, String destination, Object payload) {
+    SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+    accessor.setSessionId(sessionId);
+    accessor.setLeaveMutable(true);
+    log.debug("[멀티 시청 금지]: username={}, sessionId={}, destination={}", username, sessionId, destination);
+    messagingTemplate.convertAndSendToUser(username, destination, payload,
+        accessor.getMessageHeaders());
+
+  }
   public void sendForceLogoutSignal(String email) {
 
     SimpUser simpUser = userRegistry.getUser(email);

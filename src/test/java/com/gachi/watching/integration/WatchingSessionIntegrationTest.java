@@ -1,6 +1,7 @@
 package com.gachi.watching.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gachi.auth.JwtTokenProvider;
@@ -21,6 +22,7 @@ import com.gachi.watching.enums.ChangeType;
 import com.gachi.watching.model.WatchingSession;
 import com.gachi.watching.repository.WatchingSessionRepository;
 import java.lang.reflect.Type;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -279,6 +281,45 @@ public abstract class WatchingSessionIntegrationTest extends IntegrationTestSupp
     assertThat(receivedMessage.watchingSession().watcher().userId()).isEqualTo(userId1);
     assertThat(receivedMessage.watcherCount()).isEqualTo(1);
     stompSession.disconnect();
+  }
+
+  @Test
+  @DisplayName("새 연결이 시청 세션을 대체하면 이전 웹소켓 세션에 교체 알림을 보낸다.")
+  void notifies_previous_websocket_session_when_replaced() throws Exception {
+    String destination = "/sub/contents/" + contentId + "/watch";
+    StompSession previousSession = connectStompSession(accessToken1);
+    CompletableFuture<Object> notificationExpectation = new CompletableFuture<>();
+    previousSession.subscribe("/user/queue/watching", new StompFrameHandler() {
+      @Override
+      public Type getPayloadType(StompHeaders headers) {
+        return Map.class;
+      }
+
+      @Override
+      public void handleFrame(StompHeaders headers, Object payload) {
+        notificationExpectation.complete(payload);
+      }
+    });
+    previousSession.subscribe(destination, new EmptyFrameHandler());
+
+    WatchingSession previousWatchingSession = awaitSessionPresenceByUserId(userId1, true);
+    assertThat(previousWatchingSession).isNotNull();
+
+    StompSession newSession = connectStompSession(accessToken1);
+    newSession.subscribe(destination, new EmptyFrameHandler());
+
+    Object notification = notificationExpectation.get(3, TimeUnit.SECONDS);
+    assertThat(notification).isInstanceOf(Map.class);
+    assertThat(((Map<?, ?>) notification).get("type")).isEqualTo("REPLACED");
+    await().atMost(3, TimeUnit.SECONDS).until(() ->
+        watchingSessionRepository.findByUserId(userId1)
+            .map(session -> !previousWatchingSession.getSessionId().equals(session.getSessionId()))
+            .orElse(false));
+    assertThat(awaitSessionPresenceByUserId(userId1, true).getSessionId())
+        .isNotEqualTo(previousWatchingSession.getSessionId());
+
+    newSession.disconnect();
+    previousSession.disconnect();
   }
 
   @Test

@@ -420,13 +420,16 @@ public abstract class ContentChatIntegrationTest extends IntegrationTestSupport 
 
   @Test
   @DisplayName("콘텐츠를 구독한 사용자의 시청세션이 변경되면 채팅이 전송되지 않는다.")
-  void receive_chat_fail_when_change_session()
-      throws ExecutionException, InterruptedException, TimeoutException {
+  void receive_chat_fail_when_change_session() throws Exception {
     //given
     CompletableFuture<ContentChatDto> messageExpectation = new CompletableFuture<>();
     String sd = makeDestination(content2Id, "sub");
     String pd = makeDestination(content2Id, "pub");
     ContentChatSendRequest request = new ContentChatSendRequest("안녕");
+    StompSession replacedSession = stompSession3;
+    String previousSessionId = watchingSessionRepository.findByUserId(user3Id)
+        .orElseThrow()
+        .getSessionId();
 
     stompSession2.subscribe(sd, new StompFrameHandler() {
       @Override
@@ -442,17 +445,19 @@ public abstract class ContentChatIntegrationTest extends IntegrationTestSupport 
     stompSession3.subscribe(sd, new EmptyFrameHandler() {
     });
 
-    stompSession3.subscribe("/sub/contents/" + content1Id + "/watch", new EmptyFrameHandler() {
-    });
+    stompSession3 = connectStompSession(accessToken3);
+    stompSession3.subscribe("/sub/contents/" + content2Id + "/watch", new EmptyFrameHandler());
 
-    assertThat(awaitSessionContentByUserId(user3Id, content1Id)).isNotNull();
+    await().atMost(5, TimeUnit.SECONDS).until(() ->
+        watchingSessionRepository.findByUserId(user3Id)
+            .map(session -> !previousSessionId.equals(session.getSessionId()))
+            .orElse(false));
 
     //when
     try {
-      stompSession3.send(pd, request);
+      replacedSession.send(pd, request);
     } catch (Exception ignored) {
-      // 세션이 서버 측 예외(WATCHING_SESSION__NOT_FOUND)로 인해
-      // ERROR 프레임 + 연결 종료 처리 중이라 발생할 수 있는 예외입니다.
+      // 서버가 교체된 웹소켓 세션의 채팅 요청을 거부하며 발생할 수 있습니다.
     }
 
     // then
@@ -460,6 +465,7 @@ public abstract class ContentChatIntegrationTest extends IntegrationTestSupport 
         TimeoutException.class,
         () -> messageExpectation.get(500, TimeUnit.MILLISECONDS)
     );
+    replacedSession.disconnect();
   }
 
   @Test

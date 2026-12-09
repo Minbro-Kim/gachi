@@ -1,6 +1,7 @@
 package com.gachi.watching.service;
 
 import com.gachi.common.pagination.CursorResponse;
+import com.gachi.common.websocket.service.WebsocketControlService;
 import com.gachi.content.dto.ContentSummary;
 import com.gachi.content.service.ContentService;
 import com.gachi.user.dto.UserDto;
@@ -18,11 +19,14 @@ import com.gachi.watching.repository.WatchingSessionRepository;
 import com.gachi.watching.repository.WatchingSessionRepository.SliceResult;
 import com.gachi.watching.util.mapper.WatchingSessionMapper;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class WatchingSessionService {
@@ -32,6 +36,7 @@ public class WatchingSessionService {
   private final WatchingSessionMapper watchingSessionMapper;
   private final ContentService contentService;
   private final UserService userService;
+  private final WebsocketControlService websocketControlService;
 
   public WatchingSession create(CreateWatchingSessionCommand command) {
     contentService.validateExists(command.contentId());
@@ -41,10 +46,21 @@ public class WatchingSessionService {
         UserSummary.from(userDto),
         command.contentId()
     );
+
+    //나가지 않고 유지하고 있는 보는거(다른 탭에서 시청중)
+    WatchingSession previous = watchingSessionRepository.findByUserId(command.userId()).orElse(null);
+
     WatchingSessionResult savedWatchingSession = watchingSessionRepository.save(watchingSession);
     applicationEventPublisher.publishEvent(
         new WatchingSessionChangedEvent(ChangeType.JOIN, savedWatchingSession.watchingSession(),
             savedWatchingSession.watcherCount()));
+    //다른 세션(이전꺼)에  알림보내기
+    if(previous!=null && !previous.getSessionId().equals(command.sessionId())){
+      log.info("[시청 세션 교체] userId={}, prevSession={}, newSession={}",
+          command.userId(), previous.getSessionId(), command.sessionId());
+       websocketControlService.sendToSession(userDto.getEmail(),previous.getSessionId()
+      ,"/queue/watching", Map.of("type", "REPLACED"));
+    }
     return savedWatchingSession.watchingSession();
   }
 

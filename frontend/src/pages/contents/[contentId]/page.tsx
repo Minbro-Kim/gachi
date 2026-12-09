@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import useContentDetailStore from '@/lib/stores/useContentDetailStore';
 import useWatchingSessionStore from '@/lib/stores/useWatchingSessionStore';
 import useChatMessageStore from '@/lib/stores/useChatMessageStore';
@@ -14,6 +15,7 @@ import type {ContentChatDto, WatchingSessionChange} from "@/lib/types";
 
 export default function ContentDetailPage() {
   const { contentId } = useParams<{ contentId: string }>();
+  const navigate = useNavigate();
   const [isConnecting, setIsConnecting] = useState(false);
   const chatContainerRef = useRef<HTMLDivElement>(null);
 
@@ -66,6 +68,15 @@ export default function ContentDetailPage() {
         subscribe(`/sub/contents/${contentId}/chat`, (message: ContentChatDto) => {
           addMessage(message);
         });
+
+        subscribe('/user/queue/watching', (msg: { type: string }) => {
+          if (msg.type === 'REPLACED') {
+            unsubscribe(`/sub/contents/${contentId}/watch`);
+            unsubscribe(`/sub/contents/${contentId}/chat`);
+            toast.info('다른 탭에서 시청을 시작해서 이 탭의 시청이 종료됐어요.');
+            navigate(-1);
+          }
+        });
       } catch (error) {
         console.error('WebSocket setup failed:', error);
       } finally {
@@ -79,6 +90,7 @@ export default function ContentDetailPage() {
     return () => {
       unsubscribe(`/sub/contents/${contentId}/watch`);
       unsubscribe(`/sub/contents/${contentId}/chat`);
+      unsubscribe('/user/queue/watching');
       clearMessages();
     };
   }, [contentId, authentication, isConnected, connect, subscribe, unsubscribe, addMessage, clearMessages, fetchWatchingSessions]);

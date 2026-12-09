@@ -52,7 +52,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
   public void configureMessageBroker(MessageBrokerRegistry config) {
 
     // 10초 주기로 핑 전송, 20초 이내 핑 접수 없으면 연결 끊기
-    config.enableSimpleBroker("/sub")
+    config.enableSimpleBroker("/sub", "/queue")
         .setHeartbeatValue(new long[]{10000, 20000})
         .setTaskScheduler(heartbeatScheduler());
 

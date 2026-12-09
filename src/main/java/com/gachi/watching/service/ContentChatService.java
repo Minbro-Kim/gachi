@@ -23,7 +23,7 @@ public class ContentChatService {
   private final RedisPublisher redisPublisher;
 
   public void sendChatMessage(ContentChatSendRequest request,
-      UUID contentId, UUID userId) {
+      UUID contentId, UUID userId, String sessionId) {
     WatchingSession watchingSession = watchingSessionRepository.findByUserId(userId)
         .orElseThrow(
             () -> {
@@ -41,6 +41,13 @@ public class ContentChatService {
               "userId", userId,
               "watching-session-contentId", watchingSession.getContentId(),
               "content-chat-contentId", contentId));
+    }
+    if (!sessionId.equals(watchingSession.getSessionId())) {
+      log.warn("현재 시청 연결이 아닌 웹소켓 세션의 채팅 차단 userId={}, wsSessionId={}, currentWsSessionId={}",
+          userId, sessionId, watchingSession.getSessionId());
+      throw new WatchingSessionException(
+          WatchingSessionErrorCode.WATCHING_SESSION__REPLACED,
+          Map.of("userId", userId, "sessionId", sessionId));
     }
     String destination = String.format("/sub/contents/%s/chat", contentId);
     UserSummary sender = watchingSession.getWatcher();
