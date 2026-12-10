@@ -242,14 +242,13 @@ public class ContentService {
     boolean hasNext = contents.size() > request.limit();
     List<Content> pageContents = hasNext ? contents.subList(0, request.limit()) : contents;
     Map<UUID, List<String>> tagNamesByContentId = getTagNamesGroupedByContentId(pageContents);
-    // (콘텐츠: 시청자 수)
-    Map<UUID, Long> watcherCountsByContentId = getWatcherCountsByContentId(pageContents);
-    List<ContentDto> data = pageContents.stream()
+
+      List<ContentDto> data = pageContents.stream()
         .map(content -> toDto(
             content,
             tagNamesByContentId.getOrDefault(content.getId(), List.of()),
-            // 시청자 수 꺼내기
-            watcherCountsByContentId.getOrDefault(content.getId(), 0L)
+            // 시청자 수 db저장값으로
+           content.getWatcherCount()
         ))
         .toList();
     Content lastContent = data.isEmpty() ? null : pageContents.get(pageContents.size() - 1);
@@ -297,12 +296,12 @@ public class ContentService {
         searchResult.contentIds()
     );
     Map<UUID, List<String>> tagNamesByContentId = getTagNamesGroupedByContentId(pageContents);
-    Map<UUID, Long> watcherCountsByContentId = getWatcherCountsByContentId(pageContents);
+
     List<ContentDto> data = pageContents.stream()
         .map(content -> toDto(
             content,
             tagNamesByContentId.getOrDefault(content.getId(), List.of()),
-            watcherCountsByContentId.getOrDefault(content.getId(), 0L)
+            content.getWatcherCount()
         ))
         .toList();
 
@@ -549,17 +548,6 @@ public class ContentService {
         contentDto.reviewCount(),
         watcherCount
     );
-  }
-
-  private Map<UUID, Long> getWatcherCountsByContentId(List<Content> contents) {
-    if (contents.isEmpty()) {
-      return Map.of();
-    }
-
-    List<UUID> contentIds = contents.stream()
-        .map(Content::getId)
-        .toList();
-    return watchingSessionRepository.countByContentIds(contentIds);
   }
 
   private CursorResponse<ContentDto> toContentResponseWithDynamicValues(

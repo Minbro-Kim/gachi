@@ -955,7 +955,6 @@ class ContentServiceTest {
     )).willReturn(List.of(first, second));
     given(contentRepository.countContents(null, null, List.of())).willReturn(2L);
     given(contentMapper.toDto(first, DEFAULT_THUMBNAIL_URL, List.of())).willReturn(firstDto);
-    given(watchingSessionRepository.countByContentIds(List.of(firstId))).willReturn(Map.of(firstId, 100L));
 
     ContentFindAllRequest request = new ContentFindAllRequest(
         null,
@@ -989,13 +988,13 @@ class ContentServiceTest {
         ContentSortBy.watcherCount,
         SortDirection.DESCENDING
     );
-    verify(watchingSessionRepository).countByContentIds(List.of(firstId));
-    verify(watchingSessionRepository, never()).countByContentId(firstId);
+    //redis호출 안하고 데베 값 씀
+    verify(watchingSessionRepository, never()).countByContentIds(anyList());
   }
 
   @Test
-  @DisplayName("최신순 콘텐츠 목록에 다음 페이지가 있으면 생성일 커서를 반환한다.")
-  void find_all_success_with_created_at_next_cursor() {
+  @DisplayName("검색 실패로 DB 대체 시 최신순 다음 페이지 커서를 반환한다")
+  void find_all_success_with_created_at_next_cursor_on_search_fallback() {
     // Given
     UUID firstId = UUID.fromString("3fa85f64-5717-4562-b3fc-2c963f66afa6");
     UUID secondId = UUID.fromString("4fa85f64-5717-4562-b3fc-2c963f66afa6");
@@ -1039,7 +1038,6 @@ class ContentServiceTest {
     )).willReturn(List.of(first, second));
     given(contentRepository.countContents(null, "Inception", List.of())).willReturn(2L);
     given(contentMapper.toDto(first, DEFAULT_THUMBNAIL_URL, List.of())).willReturn(firstDto);
-    given(watchingSessionRepository.countByContentIds(List.of(firstId))).willReturn(Map.of());
 
     ContentFindAllRequest request = new ContentFindAllRequest(
         null,
@@ -1096,7 +1094,6 @@ class ContentServiceTest {
     )).willReturn(List.of(first, second));
     given(contentRepository.countContents(null, null, List.of())).willReturn(2L);
     given(contentMapper.toDto(first, DEFAULT_THUMBNAIL_URL, List.of())).willReturn(firstDto);
-    given(watchingSessionRepository.countByContentIds(List.of(firstId))).willReturn(Map.of());
 
     ContentFindAllRequest request = new ContentFindAllRequest(
         null,
@@ -1238,8 +1235,8 @@ class ContentServiceTest {
             new TestContentTagNameProjection(firstId, "SF"),
             new TestContentTagNameProjection(secondId, "우주")
         ));
-    given(watchingSessionRepository.countByContentIds(List.of(secondId, firstId)))
-        .willReturn(Map.of(secondId, 3L, firstId, 1L));
+    ReflectionTestUtils.setField(second, "watcherCount", 3L);
+    ReflectionTestUtils.setField(first, "watcherCount", 1L);
     given(contentMapper.toDto(second, DEFAULT_THUMBNAIL_URL, List.of("우주"))).willReturn(secondDto);
     given(contentMapper.toDto(first, DEFAULT_THUMBNAIL_URL, List.of("SF"))).willReturn(firstDto);
 
@@ -1261,7 +1258,8 @@ class ContentServiceTest {
     assertThat(response.data()).containsExactly(secondDto, firstDto);
     assertThat(response.hasNext()).isFalse();
     assertThat(response.totalCount()).isEqualTo(2);
-    verify(watchingSessionRepository).countByContentIds(List.of(secondId, firstId));
+    //레디스 안부름
+    verify(watchingSessionRepository, never()).countByContentIds(anyList());
     verify(watchingSessionRepository, never()).countByContentId(any(UUID.class));
     verify(contentRepository, never()).findAllByCursor(any(), any(), anyList(), any(), any(), anyInt(), any(), any());
     verify(contentRepository, never()).countContents(any(), any(), anyList());
@@ -1318,6 +1316,7 @@ class ContentServiceTest {
         "악마 변호사",
         "잔혹한 범죄의 누명을 쓴 젊은 변호사"
     );
+    ReflectionTestUtils.setField(content, "watcherCount", 4L);
     ReflectionTestUtils.setField(content, "id", contentId);
     ContentDto contentDto = new ContentDto(
         contentId,
@@ -1345,8 +1344,7 @@ class ContentServiceTest {
         .willReturn(List.of(content));
     given(contentTagRepository.findTagNamesByContentIds(List.of(contentId)))
         .willReturn(List.of(new TestContentTagNameProjection(contentId, "movie")));
-    given(watchingSessionRepository.countByContentIds(List.of(contentId)))
-        .willReturn(Map.of(contentId, 4L));
+
     given(contentMapper.toDto(content, DEFAULT_THUMBNAIL_URL, List.of("movie")))
         .willReturn(contentDto);
 
@@ -1367,7 +1365,8 @@ class ContentServiceTest {
     // Then
     assertThat(response.data()).containsExactly(contentDto);
     verify(contentTagRepository).findTagNamesByContentIds(List.of(contentId));
-    verify(watchingSessionRepository).countByContentIds(List.of(contentId));
+    //레디스 안쓰는것으로 변경
+    verify(watchingSessionRepository, never()).countByContentIds(anyList());
   }
 
   @Test
@@ -1382,6 +1381,7 @@ class ContentServiceTest {
         "악마 변호사",
         "잔혹한 범죄의 누명을 쓴 젊은 변호사"
     );
+    ReflectionTestUtils.setField(content, "watcherCount", 2L);
     ReflectionTestUtils.setField(content, "id", contentId);
     ContentDto contentDto = new ContentDto(
         contentId,
@@ -1417,8 +1417,7 @@ class ContentServiceTest {
     )).willReturn(List.of(content));
     given(contentTagRepository.findTagNamesByContentIds(List.of(contentId)))
         .willReturn(List.of(new TestContentTagNameProjection(contentId, "movie")));
-    given(watchingSessionRepository.countByContentIds(List.of(contentId)))
-        .willReturn(Map.of(contentId, 2L));
+
     given(contentMapper.toDto(content, DEFAULT_THUMBNAIL_URL, List.of("movie")))
         .willReturn(contentDto);
 
