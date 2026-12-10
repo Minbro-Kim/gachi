@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -46,6 +47,9 @@ public class RedisWatchingSessionRepository implements WatchingSessionRepository
   private static final String WATCHER_KEY_PREFIX = "watcher:watcher:";
   private static final String SESSION_KEY_PREFIX = "watcher:session:";
   private static final String CONTENT_KEY_PREFIX = "watcher:content:";
+  //DB에 실시간 시청자 수 주기적 반영
+  private static final String CHANGED_CONTENTS_KEY = "watcher:changed-contents";
+  private static final long POP_BATCH_SIZE = 1000;
 
   public RedisWatchingSessionRepository(
       @Qualifier("watchingSessionRedisTemplate") RedisTemplate<String, WatchingSession> watchingSessionRedisTemplate,
@@ -70,6 +74,7 @@ public class RedisWatchingSessionRepository implements WatchingSessionRepository
         String prevContentKey = CONTENT_KEY_PREFIX + previous.getContentId();
         sessionIdAndUserIdRedisTemplate.opsForSet().remove(prevContentKey, watcherId.toString());
         Long prevCount = countByContentId(previous.getContentId());
+        markChanged(previous.getContentId());
         if (prevCount == 0) {
           sessionIdAndUserIdRedisTemplate.delete(prevContentKey);
         }
@@ -84,6 +89,7 @@ public class RedisWatchingSessionRepository implements WatchingSessionRepository
         .add(contentKey, watchingSession.getWatcher().userId().toString());
 
     sessionIdAndUserIdRedisTemplate.expire(contentKey, EXPIRED_HOURS, TimeUnit.HOURS);
+    markChanged(watchingSession.getContentId());
     return new WatchingSessionResult(watchingSession,
         countByContentId(watchingSession.getContentId()));
   }
@@ -128,6 +134,7 @@ public class RedisWatchingSessionRepository implements WatchingSessionRepository
       if (currentCount == 0) {
         sessionIdAndUserIdRedisTemplate.delete(contentKey);
       }
+      markChanged(session.getContentId());
       return Optional.of(new WatchingSessionResult(session, currentCount));
     }
 
@@ -220,6 +227,21 @@ public class RedisWatchingSessionRepository implements WatchingSessionRepository
         totalCount,
         hasNext
     );
+  }
+
+  //컨텐츠 시청자에 변경(추가, 삭제)가 있는경우에 대해 데베 업데이트를 위한 목록
+  @Override
+  public Set<UUID> popChangedContentIds() {
+    List<String> popped = sessionIdAndUserIdRedisTemplate.opsForSet()
+        .pop(CHANGED_CONTENTS_KEY, POP_BATCH_SIZE);
+    if(popped == null || popped.isEmpty()) {
+      return Set.of();
+    }
+    return popped.stream().map(UUID::fromString).collect(Collectors.toSet());
+  }
+
+  private void markChanged(UUID contentId) {
+    sessionIdAndUserIdRedisTemplate.opsForSet().add(CHANGED_CONTENTS_KEY, contentId.toString());
   }
 
   private boolean filterByWatcherNameLike(WatchingSession watchingSession, String watcherNameLike) {

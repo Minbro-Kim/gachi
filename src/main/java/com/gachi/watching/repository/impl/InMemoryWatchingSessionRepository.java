@@ -9,9 +9,11 @@ import com.gachi.watching.model.WatchingSessionResult;
 import com.gachi.watching.repository.WatchingSessionRepository;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -41,6 +43,8 @@ public class InMemoryWatchingSessionRepository implements WatchingSessionReposit
 
   private final Striped<Lock> locks = Striped.lock(1024);
 
+  private final Set<UUID> changedContentIds = ConcurrentHashMap.newKeySet();
+
   private static final long EXPIRED_HOURS = 12;
   private static final long SCHEDULED_MINUTES = 30;
 
@@ -55,10 +59,12 @@ public class InMemoryWatchingSessionRepository implements WatchingSessionReposit
       watchingSessionStorage.compute(watcherId, (userId, previous) -> {
         if (previous != null) {
           sessionIdAndUserIdMap.remove(previous.getSessionId());
+          changedContentIds.add(previous.getContentId());
         }
         sessionIdAndUserIdMap.put(watchingSession.getSessionId(), watcherId);
         return watchingSession;
       });
+      changedContentIds.add(watchingSession.getContentId());
       return new WatchingSessionResult(watchingSession,
           countByContentId(watchingSession.getContentId()));
     } finally {
@@ -108,6 +114,7 @@ public class InMemoryWatchingSessionRepository implements WatchingSessionReposit
       if (removed[0] == null) {
         return Optional.empty();
       }
+      changedContentIds.add(removed[0].getContentId());
       return Optional.of(
           new WatchingSessionResult(removed[0], countByContentId(removed[0].getContentId())));
     } finally {
@@ -151,6 +158,15 @@ public class InMemoryWatchingSessionRepository implements WatchingSessionReposit
         totalCount,
         hasNext
     );
+  }
+
+  @Override
+  public Set<UUID> popChangedContentIds() {
+    Set<UUID> result = new HashSet<>();
+    for (UUID id : changedContentIds) {
+      if (changedContentIds.remove(id)) result.add(id);
+    }
+    return result;
   }
 
   private boolean filterByWatcherNameLike(WatchingSession watchingSession, String watcherNameLike) {

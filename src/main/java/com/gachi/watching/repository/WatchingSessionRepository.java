@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -41,4 +42,5 @@ public interface WatchingSessionRepository {
   ) {
 
   }
+  Set<UUID> popChangedContentIds();
 }
