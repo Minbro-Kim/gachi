@@ -1,17 +1,24 @@
 package com.gachi.common.config;
 
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ThreadPoolExecutor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.aop.interceptor.AsyncUncaughtExceptionHandler;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.task.SyncTaskExecutor;
+import org.springframework.core.task.TaskDecorator;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.annotation.AsyncConfigurer;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 @Configuration
 @EnableAsync
@@ -31,6 +38,7 @@ public class AsyncConfig implements AsyncConfigurer {
     executor.setMaxPoolSize(4);
     executor.setQueueCapacity(100);
     executor.setThreadNamePrefix("temp-password-mail-");
+    executor.setTaskDecorator(contextDecorator());
     executor.initialize();
     return executor;
   }
@@ -53,6 +61,7 @@ public class AsyncConfig implements AsyncConfigurer {
       log.warn("시청 이벤트 브로드캐스트 작업이 거부되었습니다. poolSize={}, activeCount={}, queueSize={}",
           e.getPoolSize(), e.getActiveCount(), e.getQueue().size());
     });
+    executor.setTaskDecorator(contextDecorator());
     executor.initialize();
     return executor;
   }
@@ -73,6 +82,7 @@ public class AsyncConfig implements AsyncConfigurer {
       log.warn("Redis Message 작업이 거부되었습니다. poolSize={}, activeCount={}, queueSize={}",
           e.getPoolSize(), e.getActiveCount(), e.getQueue().size());
     });
+    executor.setTaskDecorator(contextDecorator());
     executor.initialize();
     return executor;
   }
@@ -98,9 +108,6 @@ public class AsyncConfig implements AsyncConfigurer {
         .toString();
   }
 
-  // TODO: @Async 스레드에서도 MDC(requestId 등)와 로그인 사용자 정보가 유지되도록
-  //  TaskDecorator를 추가해 부모 스레드의 컨텍스트를 복사/정리하는 설정 필요
-
   //TODO: 스레드 풀 상태를 Actuator/Micrometer로 모니터링하는 설정 필요
 
   @Bean(NOTIFICATION_TASK_EXECUTOR)
@@ -116,6 +123,7 @@ public class AsyncConfig implements AsyncConfigurer {
       log.warn("알림 발송 작업이 거부되었습니다. poolSize={}, activeCount={}, queueSize={}",
           e.getPoolSize(), e.getActiveCount(), e.getQueue().size());
     });
+    executor.setTaskDecorator(contextDecorator());
     executor.initialize();
     return executor;
   }
@@ -136,7 +144,73 @@ public class AsyncConfig implements AsyncConfigurer {
     executor.setWaitForTasksToCompleteOnShutdown(true);
     executor.setAwaitTerminationSeconds(30);
     executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+    executor.setTaskDecorator(contextDecorator());
     executor.initialize();
     return executor;
   }
+
+  private TaskDecorator contextDecorator(){
+    return new CompositeTaskDecorator(
+        Arrays.asList(new MDCTaskDecorator(), new SecurityContextTaskDecorator()));
+  }
+
+  public static class MDCTaskDecorator implements TaskDecorator {
+
+    @Override
+    public Runnable decorate(Runnable runnable) {
+      // 현재 스레드 정보 복제
+      Map<String, String> contextMap = MDC.getCopyOfContextMap();
+
+      return () -> {
+        Map<String, String> previous = MDC.getCopyOfContextMap();   // 실행 스레드의 원래 값
+        try {
+          // 복제한 컨텍스트로 설정
+          if (contextMap != null) {
+            MDC.setContextMap(contextMap);
+          }else {
+            MDC.clear();
+          }
+          runnable.run();
+        } finally {
+          if (previous != null) MDC.setContextMap(previous); else MDC.clear();
+        }
+      };
+    }
+  }
+
+  public static class SecurityContextTaskDecorator implements TaskDecorator {
+
+    @Override
+    public Runnable decorate(Runnable runnable) {
+      SecurityContext copied = SecurityContextHolder.createEmptyContext();
+      copied.setAuthentication(SecurityContextHolder.getContext().getAuthentication());
+      return () -> {
+        SecurityContext previous = SecurityContextHolder.getContext();
+        try {
+          SecurityContextHolder.setContext(copied);
+          runnable.run();
+        } finally {
+          if (previous.getAuthentication() == null) SecurityContextHolder.clearContext();
+          else SecurityContextHolder.setContext(previous);
+        }
+      };
+    }
+  }
+
+  @RequiredArgsConstructor
+  public static class CompositeTaskDecorator implements TaskDecorator {
+
+    private final List<TaskDecorator> decorators;
+
+    @Override
+    public Runnable decorate(Runnable runnable) {
+      Runnable result = runnable;
+      // 뒤에서부터 거꾸로
+      for (int i = decorators.size() - 1; i >= 0; i--) {
+        result = decorators.get(i).decorate(result);
+      }
+      return result;
+    }
+  }
+
 }
