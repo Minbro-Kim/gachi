@@ -8,6 +8,7 @@ import com.gachi.user.entity.User;
 import com.gachi.user.enums.Role;
 import com.gachi.user.repository.SocialAccountRepository;
 import com.gachi.user.repository.UserRepository;
+import com.gachi.user.util.NicknameGenerator;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -22,13 +23,13 @@ public class OAuth2UserSyncService {
 
   private final UserRepository userRepository;
   private final SocialAccountRepository socialAccountRepository;
+  private final NicknameGenerator nicknameGenerator;
 
   @Transactional
   public UUID sync(String provider, OAuth2UserInfo oAuth2UserInfo) {
     Provider currentProvider = Provider.fromString(provider);
     String providerId = oAuth2UserInfo.getProviderId();
     String email = oAuth2UserInfo.getEmail();
-    String name = oAuth2UserInfo.getNickname();
 
     //이메일로 찾는 것이 아니라 소셜계정으로 찾기
     Optional<SocialAccount> linked = socialAccountRepository.findByProviderAndProviderId(currentProvider, providerId);
@@ -46,6 +47,7 @@ public class OAuth2UserSyncService {
     }
 
     // 처음 보는 소셜 계정인 경우 소셜 로그인 정보로 새 사용자와 소셜 계정 생성(현재 생성이기때문에 블록x)
+    String name = nicknameGenerator.generate();
     User user = new User(email, "", name, Role.USER);
     SocialAccount socialAccount = new SocialAccount(currentProvider, providerId, user);
     userRepository.save(user);

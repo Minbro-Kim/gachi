@@ -64,7 +64,6 @@ spring:
             client-secret: ${GOOGLE_CLIENT_SECRET}
             scope:
               - email
-              - profile
             redirect-uri: ${GOOGLE_REDIRECT_URI:http://localhost:8080/login/oauth2/code/google}
           kakao:
             client-id: ${KAKAO_CLIENT_ID}

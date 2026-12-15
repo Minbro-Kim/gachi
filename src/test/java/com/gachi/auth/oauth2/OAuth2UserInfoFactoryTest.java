@@ -13,13 +13,12 @@ import org.junit.jupiter.api.Test;
 class OAuth2UserInfoFactoryTest {
 
   @Test
-  @DisplayName("Google 사용자 정보에서 providerId, email, nickname을 추출한다")
+  @DisplayName("Google 사용자 정보에서 providerId, email을 추출한다")
   void get_oauth2_user_info_google() {
     // Given
     Map<String, Object> attributes = Map.of(
         "sub", "google-provider-id",
-        "email", "tester@example.com",
-        "name", "tester"
+        "email", "tester@example.com"
     );
 
     // When
@@ -29,7 +28,6 @@ class OAuth2UserInfoFactoryTest {
     assertThat(userInfo.getProvider()).isEqualTo("GOOGLE");
     assertThat(userInfo.getProviderId()).isEqualTo("google-provider-id");
     assertThat(userInfo.getEmail()).isEqualTo("tester@example.com");
-    assertThat(userInfo.getNickname()).isEqualTo("tester");
   }
 
   @Test
@@ -37,12 +35,7 @@ class OAuth2UserInfoFactoryTest {
   void get_oauth2_user_info_kakao() {
     // Given
     Map<String, Object> attributes = Map.of(
-        "id", 12345L,
-        "kakao_account", Map.of(
-            "profile", Map.of(
-                "nickname", "카카오 닉!"
-            )
-        )
+        "id", 12345L
     );
 
     // When
@@ -52,7 +45,6 @@ class OAuth2UserInfoFactoryTest {
     assertThat(userInfo.getProvider()).isEqualTo("KAKAO");
     assertThat(userInfo.getProviderId()).isEqualTo("12345");
     assertThat(userInfo.getEmail()).isEqualTo("kakao_12345@kakao.invalid");
-    assertThat(userInfo.getNickname()).isEqualTo("카카오 닉!");
   }
 
   @Test
