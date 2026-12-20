@@ -54,14 +54,14 @@ public class EmailEventListener {
           .format(event.getExpiresAt());
 
       helper.setTo(email);
-      helper.setSubject("[모두의 플리] 요청하신 임시 비밀번호가 발급되었습니다.");
+      helper.setSubject("[Gachiboja] 요청하신 임시 비밀번호가 발급되었습니다.");
 
       // 🎨 보내주신 요구사항 디자인을 그대로 HTML/CSS로 재현한 템플릿입니다.
       // TODO: html/css 파일로 따로 작성하여 관리하는것 고려해보기
       String htmlContent = """
                 <div style="font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; max-width: 550px; margin: 0 auto; padding: 25px; border: 1px solid #E2E8F0; border-radius: 8px;">
                     
-                    <h2 style="color: #1A202C; margin-bottom: 20px; font-size: 22px; font-weight: bold;">모두의 플리</h2>
+                    <h2 style="color: #1A202C; margin-bottom: 20px; font-size: 22px; font-weight: bold;">Gachiboja</h2>
                     
                     <h3 style="color: #2D3748; margin-bottom: 15px; font-size: 18px;">임시 비밀번호가 발급되었습니다</h3>
                     
